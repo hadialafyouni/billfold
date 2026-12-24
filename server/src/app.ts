@@ -19,7 +19,25 @@ export function createApp() {
   // this API to ever be framed), a locked-down default CSP, etc. The app
   // never serves third-party HTML so the default policy needs no tuning.
   app.use(helmet());
-  app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173' }));
+  // CLIENT_ORIGIN may list more than one allowed origin, comma-separated
+  // (e.g. the portfolio site pinging /health, plus the deployed web app
+  // itself). Splitting and trimming keeps a single-origin value working
+  // exactly as before.
+  const allowedOrigins = (process.env.CLIENT_ORIGIN ?? 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.use(cors({
+    origin(origin, callback) {
+      // No Origin header (same-origin requests, curl, server-to-server) --
+      // nothing to check against the allowlist.
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} is not allowed by CORS`));
+    },
+  }));
   app.use(requestLogger);
 
   // Stripe webhook needs the raw body for signature verification, so it's

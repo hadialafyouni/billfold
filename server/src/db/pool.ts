@@ -34,4 +34,11 @@ export const pool = mysql.createPool({
   // visitor's browser timezone on the frontend). Returning plain
   // 'YYYY-MM-DD' strings instead sidesteps timezone conversion entirely.
   dateStrings: true,
+  // A stock mysql:8.0 image (as used by CI's throwaway, same-host service
+  // container) defaults new users to caching_sha2_password, which refuses
+  // to hand back its RSA public key over a non-TLS connection unless this
+  // is set. The MITM risk that protects against is someone intercepting
+  // the connection between this process and the database -- not a real
+  // concern on CI's localhost loopback or Railway's private network.
+  allowPublicKeyRetrieval: true,
 });
