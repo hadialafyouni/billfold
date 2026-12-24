@@ -1,0 +1,76 @@
+# Local development / demo compose file. On its own it starts nothing --
+# compose refuses to run at all unless DB_PASSWORD and JWT_SECRET are
+# supplied (via a `.env` file in this same directory, see .env.example, or
+# exported shell variables). That's deliberate: this file used to ship
+# with those two values hardcoded in plain sight ("billfold" and
+# "change-me-in-production"), which meant anyone who copied it straight to
+# a real server got a working deployment that was also fully compromised
+# from the moment it started -- both values are public, in this repo, on
+# GitHub. Requiring them to be supplied, instead of defaulted, means this
+# file can no longer "silently" deploy with credentials anyone can read.
+#
+# NODE_ENV defaults to "production" for the api service below (not because
+# this compose file is a real production deployment -- it still exposes
+# the database port directly, runs a single API instance, and has no TLS
+# termination -- but because NODE_ENV=production is exactly what activates
+# the app's own startup guards against a missing/placeholder JWT_SECRET or
+# a missing DB_PASSWORD, in server/src/utils/auth.ts and
+# server/src/db/pool.ts. Those guards should fire here too; they're the
+# backstop if this file itself is ever copied somewhere without full
+# understanding of what it is.
+#
+# For real deployment requirements (a managed database, TLS, secrets
+# management, log aggregation, the overdue-job cron schedule, etc.) see the
+# "Deployment" section of README.md -- this file is a convenience for
+# running the whole stack locally, not a deployment manifest.
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: billfold
+      MYSQL_USER: billfold
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD (a .env file next to this compose file, or an exported variable) before running -- see .env.example.}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD (a .env file next to this compose file, or an exported variable) before running -- see .env.example.}
+    ports:
+      - '3306:3306'
+    volumes:
+      - billfold_db_data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-u', 'root', '-p${MYSQL_ROOT_PASSWORD}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4000
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: billfold
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD (a .env file next to this compose file, or an exported variable) before running -- see .env.example.}
+      DB_NAME: billfold
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a real, unique secret (a .env file next to this compose file, or an exported variable) before running -- NOT the old "change-me-in-production" placeholder. See .env.example.}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
+    ports:
+      - '4000:4000'
+    command: sh -c "npm run migrate && npm start"
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      VITE_API_URL: http://localhost:4000
+    ports:
+      - '5173:80'
+
+volumes:
+  billfold_db_data:

@@ -1,0 +1,13 @@
+-- Stripe does not guarantee webhook delivery order, and will retry a
+-- webhook delivery on timeout or a non-2xx response, which can mean the
+-- same event arrives twice. `processed_stripe_events` (added in migration
+-- 0002) lets the handler recognize "I've already processed this exact
+-- event" and skip it -- but that alone doesn't stop a genuinely later
+-- event from being *overwritten* by an older one that happens to arrive
+-- after it (e.g. a `customer.subscription.updated` with status=active
+-- delivered late, landing after a `customer.subscription.deleted` that
+-- fired more recently -- without an ordering guard this would silently
+-- "un-cancel" the tenant's plan). Track the timestamp of the last
+-- lifecycle event actually applied, so a stale, out-of-order event can be
+-- detected and ignored even though it's a *different* event id.
+ALTER TABLE tenants ADD COLUMN subscription_event_at DATETIME NULL;
